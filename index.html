@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tienda Artesanal | Catálogo Oficial</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .fade-in { animation: fadeIn 0.25s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .carousel-item { transition: opacity 0.8s ease-in-out; }
+    /* Ocultar scrollbar en barra de categorías móvil */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Transición de salida de la intro */
+    #intro-splash { transition: opacity 0.6s ease-out, visibility 0.6s ease-out; }
+    #intro-splash.intro-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 relative min-h-screen">
+
+  <!-- ======================================================= -->
+  <!-- INTRO DE VIDEO RESPONSIVA (VERTICAL / HORIZONTAL)       -->
+  <!-- ======================================================= -->
+  <div id="intro-splash" class="fixed inset-0 z-[100] bg-black flex items-center justify-center overflow-hidden">
+    <video id="intro-video" autoplay muted playsinline class="w-full h-full object-cover">
+      <!-- La fuente se asigna por JS según el ancho de pantalla para no descargar el video incorrecto -->
+    </video>
+    <button onclick="cerrarIntro()" class="absolute bottom-6 right-6 bg-black/50 hover:bg-black/80 text-white text-xs font-bold px-4 py-2 rounded-full backdrop-blur-md border border-white/20 transition">
+      Saltar <i class="fa-solid fa-forward ml-1"></i>
+    </button>
+  </div>
+
+  <!-- ======================================================= -->
+  <!-- BARRA DE NAVEGACIÓN                                     -->
+  <!-- ======================================================= -->
+  <nav class="bg-white/95 backdrop-blur-md shadow-sm sticky top-0 z-40 border-b border-slate-100">
+    <div class="max-w-6xl mx-auto px-4 py-3.5 flex justify-between items-center gap-3">
+      <a href="#" onclick="filtrarPorCategoria(null); return false;" class="flex items-center gap-2">
+        <i class="fa-solid fa-bag-shopping text-indigo-600 text-2xl"></i>
+        <h1 class="text-lg sm:text-xl font-black tracking-tight text-slate-900">Tienda<span class="text-indigo-600">Artesanal</span></h1>
+      </a>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Botón Cuenta / Mis Pedidos -->
+        <div id="nav-auth-area">
+          <button onclick="iniciarSesionGoogle()" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-full flex items-center gap-2 transition">
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" class="w-4 h-4" alt="Google">
+            <span class="hidden sm:inline">Ingresar</span>
+          </button>
+        </div>
+
+        <!-- Botón Carrito -->
+        <button onclick="toggleCarrito()" class="relative p-2 text-slate-700 hover:text-indigo-600 transition">
+          <i class="fa-solid fa-cart-shopping text-xl"></i>
+          <span id="cart-count" class="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full hidden">0</span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ======================================================= -->
+  <!-- CARRUSEL DE EVENTOS (HERO)                              -->
+  <!-- ======================================================= -->
+  <section id="event-carousel-container" class="relative w-full h-[280px] md:h-[420px] bg-slate-900 overflow-hidden hidden">
+    <div id="event-slides" class="relative w-full h-full"></div>
+    <div id="event-indicators" class="absolute bottom-4 left-0 right-0 flex justify-center gap-2 z-20"></div>
+  </section>
+
+  <!-- ======================================================= -->
+  <!-- CATÁLOGO Y FILTROS POR CATEGORÍA                        -->
+  <!-- ======================================================= -->
+  <main class="max-w-6xl mx-auto px-4 py-10">
+    <div class="text-center mb-8">
+      <h2 class="text-3xl font-black text-slate-900 tracking-tight">Colección Exclusiva</h2>
+      <p class="text-slate-500 text-sm mt-1">Piezas únicas hechas a mano.</p>
+    </div>
+
+    <!-- Barra de Filtros (Pills) -->
+    <div id="category-filters" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 mb-8 justify-start sm:justify-center">
+      <!-- Se inyectan desde JS -->
+    </div>
+
+    <!-- Cuadrícula de Productos -->
+    <div id="product-grid" class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6"></div>
+
+    <!-- Botón Cargar Más -->
+    <div class="text-center mt-12">
+      <button id="btn-load-more" onclick="cargarMasProductos()" class="bg-white border-2 border-indigo-600 text-indigo-600 hover:bg-indigo-600 hover:text-white font-bold py-3 px-8 rounded-full transition-colors hidden">
+        Ver más productos
+      </button>
+    </div>
+  </main>
+
+  <!-- ======================================================= -->
+  <!-- MODAL DE VISTA RÁPIDA (DETALLE DEL PRODUCTO)            -->
+  <!-- ======================================================= -->
+  <div id="product-modal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center p-4 fade-in backdrop-blur-sm">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto flex flex-col md:flex-row relative shadow-2xl">
+      <button onclick="cerrarModal()" class="absolute top-3 right-3 text-slate-500 hover:text-slate-900 z-10 bg-white/90 rounded-full w-9 h-9 flex items-center justify-center shadow">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+
+      <!-- Galería -->
+      <div class="md:w-1/2 relative bg-slate-100 min-h-[300px] flex items-center justify-center">
+        <img id="modal-img-main" src="" class="w-full h-full max-h-[500px] object-cover">
+        <div id="modal-gallery-controls" class="absolute inset-0 flex justify-between items-center px-3 hidden">
+          <button onclick="cambiarFotoModal(-1)" class="bg-white/85 w-9 h-9 rounded-full shadow hover:bg-white flex items-center justify-center"><i class="fa-solid fa-chevron-left"></i></button>
+          <button onclick="cambiarFotoModal(1)" class="bg-white/85 w-9 h-9 rounded-full shadow hover:bg-white flex items-center justify-center"><i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+        <div id="modal-gallery-indicators" class="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5"></div>
+      </div>
+
+      <!-- Info del Producto -->
+      <div class="md:w-1/2 p-6 md:p-8 flex flex-col justify-center">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[10px] font-bold tracking-widest text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded uppercase">Pieza Única</span>
+          <span id="modal-category" class="text-[10px] font-bold tracking-wide text-slate-600 bg-slate-100 px-2 py-0.5 rounded hidden"></span>
+        </div>
+
+        <h3 id="modal-title" class="text-2xl md:text-3xl font-black text-slate-900 mb-1"></h3>
+        <p id="modal-price" class="text-2xl text-indigo-600 font-black mb-4"></p>
+
+        <!-- Bloque de Medidas (solo visible si tiene al menos 1 medida) -->
+        <div id="modal-medidas-box" class="hidden mb-5 bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <p class="text-[11px] font-bold uppercase text-slate-500 mb-2"><i class="fa-solid fa-ruler-combined mr-1 text-indigo-500"></i>Medidas aproximadas</p>
+          <div id="modal-medidas-grid" class="grid grid-cols-3 gap-2 text-center text-xs"></div>
+        </div>
+
+        <p id="modal-desc" class="text-slate-600 text-sm leading-relaxed mb-6 whitespace-pre-line"></p>
+        
+        <button id="modal-btn-add" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl transition shadow-lg flex justify-center items-center gap-2">
+          <i class="fa-solid fa-cart-plus"></i> Añadir al carrito
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================= -->
+  <!-- MODAL "MIS PEDIDOS" (HISTORIAL DEL CLIENTE)             -->
+  <!-- ======================================================= -->
+  <div id="orders-modal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center p-4 fade-in backdrop-blur-sm">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex justify-between items-center">
+        <div>
+          <h3 class="text-lg font-black text-slate-900">Mis Pedidos</h3>
+          <p id="orders-user-email" class="text-xs text-slate-500"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="cerrarSesion()" class="text-xs font-bold text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg transition">Cerrar sesión</button>
+          <button onclick="cerrarMisPedidos()" class="text-slate-400 hover:text-slate-800 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
+      </div>
+      <div id="orders-list" class="p-5 overflow-y-auto space-y-4 flex-1 bg-slate-50">
+        <!-- Pedidos del usuario -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================= -->
+  <!-- CARRITO LATERAL (OFF-CANVAS) Y CHECKOUT                 -->
+  <!-- ======================================================= -->
+  <div id="cart-overlay" class="fixed inset-0 bg-black/50 z-50 hidden fade-in" onclick="toggleCarrito()"></div>
+  
+  <div id="cart-panel" class="fixed top-0 right-0 bottom-0 w-full max-w-md bg-white z-50 transform translate-x-full flex flex-col shadow-2xl transition-transform duration-300">
+    <div class="p-4 border-b border-slate-100 flex justify-between items-center">
+      <h2 class="text-lg font-bold text-slate-900"><i class="fa-solid fa-cart-shopping mr-2 text-indigo-600"></i>Tu Carrito</h2>
+      <button onclick="toggleCarrito()" class="text-slate-400 hover:text-slate-800"><i class="fa-solid fa-xmark text-xl"></i></button>
+    </div>
+
+    <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+
+    <div class="p-4 bg-slate-50 border-t border-slate-200">
+      <div class="flex justify-between items-center mb-4">
+        <span class="text-slate-600 font-medium text-sm">Total a pagar:</span>
+        <span id="cart-total" class="text-2xl font-black text-slate-900">$0.00</span>
+      </div>
+      <button onclick="mostrarCheckout()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl transition">
+        Proceder al Pago
+      </button>
+    </div>
+
+    <!-- PANEL CHECKOUT -->
+    <div id="checkout-panel" class="absolute inset-0 bg-white flex flex-col hidden z-10">
+      <div class="p-4 border-b border-slate-100 flex justify-between items-center">
+        <button onclick="ocultarCheckout()" class="text-sm font-semibold text-slate-500 hover:text-slate-800"><i class="fa-solid fa-arrow-left mr-1"></i>Volver</button>
+        <h2 class="font-bold text-slate-900">Finalizar Compra</h2>
+      </div>
+      
+      <div class="p-6 flex-1 overflow-y-auto">
+        <!-- Aviso si NO ha iniciado sesión -->
+        <div id="checkout-auth-gate" class="hidden text-center py-8 space-y-4">
+          <div class="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto text-2xl">
+            <i class="fa-solid fa-user-check"></i>
+          </div>
+          <h3 class="text-lg font-bold text-slate-900">Inicia sesión para continuar</h3>
+          <p class="text-xs text-slate-500">Asociamos tu pedido a tu cuenta de Google para que puedas ver su estado en tiempo real.</p>
+          <button onclick="iniciarSesionGoogle(true)" class="w-full bg-white hover:bg-slate-50 text-slate-800 font-bold py-3 px-4 rounded-xl border border-slate-300 shadow-sm flex items-center justify-center gap-3 transition">
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" class="w-5 h-5" alt="Google">
+            Continuar con Google
+          </button>
+        </div>
+
+        <!-- Formulario si SÍ inició sesión -->
+        <form id="form-checkout" class="space-y-4 hidden">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nombre y Apellido</label>
+            <input type="text" id="client-name" required class="w-full text-sm p-2.5 border border-slate-300 rounded-lg focus:border-indigo-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Número de WhatsApp</label>
+            <input type="tel" id="client-whatsapp" required placeholder="ej. 6123-4567" class="w-full text-sm p-2.5 border border-slate-300 rounded-lg focus:border-indigo-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Dirección de Envío / Ciudad</label>
+            <input type="text" id="client-address" required class="w-full text-sm p-2.5 border border-slate-300 rounded-lg focus:border-indigo-500 outline-none">
+          </div>
+
+          <div class="mt-4 p-4 bg-blue-50 border border-blue-100 rounded-xl text-center">
+            <h3 class="font-bold text-blue-900 text-sm mb-1">Pago por Yappy</h3>
+            <p class="text-[11px] text-blue-700 mb-3">Escanea el código QR y guarda la captura para enviarla por WhatsApp.</p>
+            <img id="yappy-qr-img" src="" class="w-36 h-36 mx-auto rounded-lg shadow-sm border border-blue-200 mb-2 bg-white object-contain">
+            <p class="text-sm font-bold text-slate-900">Total: <span id="checkout-total-txt" class="text-indigo-600"></span></p>
+          </div>
+
+          <button id="btn-submit-order" type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3.5 rounded-xl transition shadow-lg flex justify-center items-center gap-2">
+            <i class="fa-brands fa-whatsapp text-xl"></i> Confirmar y Enviar Comprobante
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. CONFIGURACIÓN (EDITA ESTOS VALORES)
+    // ==========================================
+    const SUPABASE_URL = "https://TU_PROYECTO.supabase.co";
+    const SUPABASE_KEY = "TU_ANON_KEY_AQUI";
+    const WHATSAPP_NUMERO = "50700000000"; // Código de país + número sin "+" ni espacios
+    const YAPPY_QR_URL = "https://placehold.co/200x200/ffffff/004a99?text=Tu+QR+Yappy";
+
+    // Rutas de tus videos de intro (en la misma carpeta que index.html)
+    const VIDEO_HORIZONTAL = "intro-horizontal.mp4";
+    const VIDEO_VERTICAL = "intro-vertical.mp4";
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // Estado de la app
+    let usuarioActual = null;
+    let categoriaActiva = null;
+    let paginaActual = 0;
+    const itemsPorPagina = 8;
+    let carrito = JSON.parse(localStorage.getItem('mi_carrito')) || [];
+    let modalFotos = [];
+    let modalFotoActual = 0;
+    let carouselInterval = null;
+
+    // ==========================================
+    // 2. INTRO DE VIDEO RESPONSIVA
+    // ==========================================
+    function inicializarIntro() {
+      const splash = document.getElementById('intro-splash');
+      const video = document.getElementById('intro-video');
+
+      // Si ya vio la intro en esta sesión (ej. al volver del login de Google), no repetirla
+      if (sessionStorage.getItem('intro_vista') === '1') {
+        splash.classList.add('hidden');
+        return;
+      }
+
+      const esMovil = window.innerWidth < 768;
+      video.src = esMovil ? VIDEO_VERTICAL : VIDEO_HORIZONTAL;
+
+      video.onended = () => cerrarIntro();
+      video.onerror = () => cerrarIntro(); // Si no encuentra el archivo, pasa directo a la tienda
+
+      // Seguro máximo de 8 segundos por si el navegador pausa el autoplay
+      setTimeout(() => cerrarIntro(), 8000);
+    }
+
+    function cerrarIntro() {
+      const splash = document.getElementById('intro-splash');
+      const video = document.getElementById('intro-video');
+      sessionStorage.setItem('intro_vista', '1');
+      if (video) video.pause();
+      splash.classList.add('intro-hidden');
+      setTimeout(() => splash.classList.add('hidden'), 650);
+    }
+
+    // ==========================================
+    // 3. AUTENTICACIÓN CON GOOGLE
+    // ==========================================
+    async function verificarSesion() {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      actualizarUsuarioUI(session?.user || null);
+    }
+
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      actualizarUsuarioUI(session?.user || null);
+    });
+
+    async function actualizarUsuarioUI(user) {
+      usuarioActual = user;
+      const navAuth = document.getElementById('nav-auth-area');
+
+      if (!user) {
+        navAuth.innerHTML = `
+          <button onclick="iniciarSesionGoogle(false)" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-full flex items-center gap-2 transition">
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" class="w-4 h-4" alt="Google">
+            <span class="hidden sm:inline">Ingresar</span>
+          </button>`;
+      } else {
+        const avatar = user.user_metadata?.avatar_url || 'https://placehold.co/40';
+        const primerNombre = (user.user_metadata?.full_name || 'Mi cuenta').split(' ')[0];
+        navAuth.innerHTML = `
+          <button onclick="abrirMisPedidos()" class="text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 pl-1.5 pr-3 py-1 rounded-full flex items-center gap-2 transition border border-indigo-100">
+            <img src="${avatar}" class="w-6 h-6 rounded-full object-cover">
+            <span>Mis Pedidos</span>
+          </button>`;
+
+        // Prellenar datos del perfil para checkout
+        await cargarPerfilCheckout(user);
+
+        // Si venía intentando pagar antes de loguearse, reabrir el checkout
+        if (sessionStorage.getItem('abrir_checkout_post_login') === '1') {
+          sessionStorage.removeItem('abrir_checkout_post_login');
+          toggleCarrito(true);
+          mostrarCheckout();
+        }
+      }
+    }
+
+    async function iniciarSesionGoogle(volverACheckout = false) {
+      if (volverACheckout) sessionStorage.setItem('abrir_checkout_post_login', '1');
+      sessionStorage.setItem('intro_vista', '1');
+      const { error } = await supabaseClient.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin + window.location.pathname }
+      });
+      if (error) alert("Error al iniciar sesión: " + error.message);
+    }
+
+    async function cerrarSesion() {
+      await supabaseClient.auth.signOut();
+      cerrarMisPedidos();
+    }
+
+    async function cargarPerfilCheckout(user) {
+      document.getElementById('client-name').value = user.user_metadata?.full_name || '';
+      const { data } = await supabaseClient.from('perfiles').select('*').eq('id', user.id).maybeSingle();
+      if (data) {
+        if (data.nombre) document.getElementById('client-name').value = data.nombre;
+        if (data.whatsapp) document.getElementById('client-whatsapp').value = data.whatsapp;
+        if (data.direccion) document.getElementById('client-address').value = data.direccion;
+      }
+    }
+
+    // ==========================================
+    // 4. EVENTOS (CARRUSEL 6 SEGUNDOS)
+    // ==========================================
+    async function cargarEventosActivos() {
+      const { data: eventos, error } = await supabaseClient
+        .from('eventos')
+        .select('*')
+        .eq('activo', true)
+        .order('fecha_evento', { ascending: true });
+
+      if (error || !eventos || eventos.length === 0) return;
+
+      const container = document.getElementById('event-carousel-container');
+      const slidesBox = document.getElementById('event-slides');
+      const indicatorsBox = document.getElementById('event-indicators');
+      container.classList.remove('hidden');
+
+      eventos.forEach((ev, idx) => {
+        const slide = document.createElement('div');
+        slide.className = `carousel-item absolute inset-0 w-full h-full ${idx === 0 ? 'opacity-100 z-10' : 'opacity-0 z-0'}`;
+        slide.id = `slide-${idx}`;
+        slide.innerHTML = `
+          <div class="absolute inset-0 bg-black/45 z-10"></div>
+          <img src="${ev.imagen_url || 'https://placehold.co/1920x600'}" class="absolute inset-0 w-full h-full object-cover z-0">
+          <div class="absolute inset-0 z-20 flex flex-col items-center justify-center text-center p-4">
+            <span class="bg-indigo-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-full mb-3 uppercase tracking-widest">Próximo Evento</span>
+            <h2 class="text-2xl md:text-5xl font-black text-white drop-shadow-lg mb-2">${ev.titulo}</h2>
+            <p class="text-white text-sm md:text-lg drop-shadow"><i class="fa-solid fa-location-dot mr-1"></i>${ev.lugar}</p>
+            <p class="text-slate-200 text-xs md:text-sm mt-1"><i class="fa-regular fa-calendar mr-1"></i>${ev.fecha_evento}</p>
+          </div>`;
+        slidesBox.appendChild(slide);
+
+        if (eventos.length > 1) {
+          const dot = document.createElement('button');
+          dot.className = `w-2.5 h-2.5 rounded-full transition-colors ${idx === 0 ? 'bg-white' : 'bg-white/40'}`;
+          dot.id = `dot-${idx}`;
+          dot.onclick = () => saltarSlide(idx);
+          indicatorsBox.appendChild(dot);
+        }
+      });
+
+      if (eventos.length > 1) iniciarCarrusel(eventos.length);
+    }
+
+    let slideIndex = 0;
+    function iniciarCarrusel(total) {
+      const container = document.getElementById('event-carousel-container');
+      carouselInterval = setInterval(() => saltarSlide((slideIndex + 1) % total), 6000);
+      container.addEventListener('mouseenter', () => clearInterval(carouselInterval));
+      container.addEventListener('mouseleave', () => {
+        carouselInterval = setInterval(() => saltarSlide((slideIndex + 1) % total), 6000);
+      });
+    }
+
+    function saltarSlide(nuevoIndex) {
+      document.getElementById(`slide-${slideIndex}`).classList.replace('opacity-100', 'opacity-0');
+      document.getElementById(`slide-${slideIndex}`).classList.replace('z-10', 'z-0');
+      document.getElementById(`dot-${slideIndex}`).classList.replace('bg-white', 'bg-white/40');
+      slideIndex = nuevoIndex;
+      document.getElementById(`slide-${slideIndex}`).classList.replace('opacity-0', 'opacity-100');
+      document.getElementById(`slide-${slideIndex}`).classList.replace('z-0', 'z-10');
+      document.getElementById(`dot-${slideIndex}`).classList.replace('bg-white/40', 'bg-white');
+    }
+
+    // ==========================================
+    // 5. CATEGORÍAS Y CATÁLOGO
+    // ==========================================
+    async function cargarCategorias() {
+      const { data, error } = await supabaseClient.from('categorias').select('*').order('nombre', { ascending: true });
+      if (error) return;
+
+      const box = document.getElementById('category-filters');
+      const botones = [
+        `<button onclick="filtrarPorCategoria(null)" id="cat-btn-all" class="cat-pill whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold transition bg-indigo-600 text-white shadow-sm">Todos</button>`,
+        ...(data || []).map(c => `
+          <button onclick="filtrarPorCategoria('${c.id}')" id="cat-btn-${c.id}" class="cat-pill whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold transition bg-white text-slate-600 hover:bg-slate-100 border border-slate-200">
+            ${c.nombre}
+          </button>`)
+      ];
+      box.innerHTML = botones.join('');
+    }
+
+    function filtrarPorCategoria(catId) {
+      categoriaActiva = catId;
+      paginaActual = 0;
+      document.getElementById('product-grid').innerHTML = '';
+
+      document.querySelectorAll('.cat-pill').forEach(btn => {
+        btn.className = "cat-pill whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold transition bg-white text-slate-600 hover:bg-slate-100 border border-slate-200";
+      });
+      const activeEl = document.getElementById(catId ? `cat-btn-${catId}` : 'cat-btn-all');
+      if (activeEl) {
+        activeEl.className = "cat-pill whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold transition bg-indigo-600 text-white shadow-sm";
+      }
+      cargarProductos();
+    }
+
+    async function cargarProductos() {
+      let query = supabaseClient
+        .from('productos')
+        .select('*, categorias(nombre)')
+        .eq('estado', 'disponible')
+        .order('created_at', { ascending: false })
+        .range(paginaActual * itemsPorPagina, (paginaActual + 1) * itemsPorPagina - 1);
+
+      if (categoriaActiva) query = query.eq('categoria_id', categoriaActiva);
+
+      const { data, error } = await query;
+      if (error) return console.error(error);
+
+      const grid = document.getElementById('product-grid');
+      if (data.length === 0 && paginaActual === 0) {
+        grid.innerHTML = '<p class="col-span-full text-center text-slate-400 py-12">No hay productos disponibles en esta categoría.</p>';
+        document.getElementById('btn-load-more').classList.add('hidden');
+        return;
+      }
+
+      data.forEach(p => {
+        const portada = (Array.isArray(p.imagenes_url) && p.imagenes_url[0]) ? p.imagenes_url[0] : 'https://placehold.co/400';
+        const card = document.createElement('div');
+        card.className = "bg-white rounded-2xl shadow-sm hover:shadow-xl transition-shadow duration-300 overflow-hidden cursor-pointer group flex flex-col border border-slate-100";
+        card.onclick = () => abrirModalProducto(p);
+        card.innerHTML = `
+          <div class="relative w-full aspect-square bg-slate-100 overflow-hidden">
+            <img src="${portada}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+            ${p.categorias?.nombre ? `<span class="absolute top-2 left-2 bg-white/90 backdrop-blur-sm text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">${p.categorias.nombre}</span>` : ''}
+          </div>
+          <div class="p-4 flex flex-col flex-1">
+            <h3 class="font-bold text-slate-900 text-sm sm:text-base leading-tight mb-1 line-clamp-2">${p.nombre}</h3>
+            <p class="text-indigo-600 font-black mt-auto text-base">$${Number(p.precio).toFixed(2)}</p>
+          </div>`;
+        grid.appendChild(card);
+      });
+
+      const btnMore = document.getElementById('btn-load-more');
+      if (data.length === itemsPorPagina) btnMore.classList.remove('hidden');
+      else btnMore.classList.add('hidden');
+    }
+
+    function cargarMasProductos() {
+      paginaActual++;
+      cargarProductos();
+    }
+
+    // ==========================================
+    // 6. MODAL DE PRODUCTO (GALERÍA + MEDIDAS)
+    // ==========================================
+    function abrirModalProducto(p) {
+      document.getElementById('modal-title').innerText = p.nombre;
+      document.getElementById('modal-price').innerText = `$${Number(p.precio).toFixed(2)}`;
+      document.getElementById('modal-desc').innerText = p.descripcion || 'Pieza artesanal única.';
+
+      const catTag = document.getElementById('modal-category');
+      if (p.categorias?.nombre) {
+        catTag.innerText = p.categorias.nombre;
+        catTag.classList.remove('hidden');
+      } else {
+        catTag.classList.add('hidden');
+      }
+
+      // Medidas opcionales
+      const m = p.medidas || {};
+      const medidasBox = document.getElementById('modal-medidas-box');
+      const medidasGrid = document.getElementById('modal-medidas-grid');
+      const itemsMedidas = [
+        m.alto ? `<div class="bg-white p-2 rounded-lg border border-slate-200"><span class="block text-[10px] text-slate-400">Alto</span><span class="font-bold text-slate-800">${m.alto}</span></div>` : '',
+        m.ancho ? `<div class="bg-white p-2 rounded-lg border border-slate-200"><span class="block text-[10px] text-slate-400">Ancho</span><span class="font-bold text-slate-800">${m.ancho}</span></div>` : '',
+        m.costado ? `<div class="bg-white p-2 rounded-lg border border-slate-200"><span class="block text-[10px] text-slate-400">Costado</span><span class="font-bold text-slate-800">${m.costado}</span></div>` : ''
+      ].filter(Boolean);
+
+      if (itemsMedidas.length > 0) {
+        medidasGrid.innerHTML = itemsMedidas.join('');
+        medidasBox.classList.remove('hidden');
+      } else {
+        medidasBox.classList.add('hidden');
+      }
+
+      // Galería
+      modalFotos = (Array.isArray(p.imagenes_url) && p.imagenes_url.length > 0) ? p.imagenes_url : ['https://placehold.co/400'];
+      modalFotoActual = 0;
+      document.getElementById('modal-img-main').src = modalFotos[0];
+
+      const controls = document.getElementById('modal-gallery-controls');
+      const dots = document.getElementById('modal-gallery-indicators');
+      dots.innerHTML = '';
+      if (modalFotos.length > 1) {
+        controls.classList.remove('hidden');
+        modalFotos.forEach((_, idx) => {
+          const d = document.createElement('div');
+          d.id = `m-dot-${idx}`;
+          d.className = `w-2 h-2 rounded-full ${idx === 0 ? 'bg-indigo-600' : 'bg-white/70'}`;
+          dots.appendChild(d);
+        });
+      } else {
+        controls.classList.add('hidden');
+      }
+
+      // Botón añadir
+      const btnAdd = document.getElementById('modal-btn-add');
+      if (carrito.find(i => i.id === p.id)) {
+        btnAdd.innerHTML = `<i class="fa-solid fa-check"></i> Ya está en tu carrito`;
+        btnAdd.className = "w-full bg-emerald-500 text-white font-bold py-3.5 rounded-xl flex justify-center items-center gap-2 cursor-default";
+        btnAdd.onclick = null;
+      } else {
+        btnAdd.innerHTML = `<i class="fa-solid fa-cart-plus"></i> Añadir al carrito`;
+        btnAdd.className = "w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl transition shadow-lg flex justify-center items-center gap-2";
+        btnAdd.onclick = () => {
+          agregarAlCarrito(p);
+          cerrarModal();
+          toggleCarrito(true);
+        };
+      }
+
+      const modal = document.getElementById('product-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function cerrarModal() {
+      const modal = document.getElementById('product-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      document.body.style.overflow = '';
+    }
+
+    function cambiarFotoModal(dir) {
+      if (modalFotos.length <= 1) return;
+      document.getElementById(`m-dot-${modalFotoActual}`).classList.replace('bg-indigo-600', 'bg-white/70');
+      modalFotoActual = (modalFotoActual + dir + modalFotos.length) % modalFotos.length;
+      document.getElementById('modal-img-main').src = modalFotos[modalFotoActual];
+      document.getElementById(`m-dot-${modalFotoActual}`).classList.replace('bg-white/70', 'bg-indigo-600');
+    }
+
+    // ==========================================
+    // 7. CARRITO DE COMPRAS
+    // ==========================================
+    function agregarAlCarrito(p) {
+      if (!carrito.find(i => i.id === p.id)) {
+        carrito.push({
+          id: p.id,
+          nombre: p.nombre,
+          precio: Number(p.precio),
+          portada: (Array.isArray(p.imagenes_url) && p.imagenes_url[0]) ? p.imagenes_url[0] : 'https://placehold.co/150'
+        });
+        guardarCarrito();
+      }
+    }
+
+    function eliminarDelCarrito(id) {
+      carrito = carrito.filter(i => i.id !== id);
+      guardarCarrito();
+    }
+
+    function guardarCarrito() {
+      localStorage.setItem('mi_carrito', JSON.stringify(carrito));
+      actualizarUI_Carrito();
+    }
+
+    function toggleCarrito(forzarAbrir = false) {
+      const panel = document.getElementById('cart-panel');
+      const overlay = document.getElementById('cart-overlay');
+      const estaCerrado = panel.classList.contains('translate-x-full');
+
+      if (estaCerrado || forzarAbrir) {
+        panel.classList.remove('translate-x-full');
+        overlay.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+      } else {
+        panel.classList.add('translate-x-full');
+        overlay.classList.add('hidden');
+        document.body.style.overflow = '';
+        ocultarCheckout();
+      }
+    }
+
+    function actualizarUI_Carrito() {
+      const badge = document.getElementById('cart-count');
+      const box = document.getElementById('cart-items');
+      let total = 0;
+
+      if (carrito.length > 0) {
+        badge.innerText = carrito.length;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      if (carrito.length === 0) {
+        box.innerHTML = `<div class="text-center text-slate-400 py-12"><i class="fa-solid fa-cart-shopping text-4xl mb-3 opacity-20"></i><p class="text-sm">Tu carrito está vacío</p></div>`;
+      } else {
+        box.innerHTML = carrito.map(item => {
+          total += Number(item.precio);
+          return `
+            <div class="flex gap-3 items-center bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
+              <img src="${item.portada}" class="w-16 h-16 object-cover rounded-lg">
+              <div class="flex-1 min-w-0">
+                <h4 class="text-sm font-bold text-slate-900 truncate">${item.nombre}</h4>
+                <p class="text-indigo-600 font-bold text-sm">$${Number(item.precio).toFixed(2)}</p>
+              </div>
+              <button onclick="eliminarDelCarrito('${item.id}')" class="text-slate-400 hover:text-red-500 p-2"><i class="fa-solid fa-trash-can"></i></button>
+            </div>`;
+        }).join('');
+      }
+
+      document.getElementById('cart-total').innerText = `$${total.toFixed(2)}`;
+      document.getElementById('checkout-total-txt').innerText = `$${total.toFixed(2)}`;
+    }
+
+    // ==========================================
+    // 8. CHECKOUT (PEDIDOS + PEDIDO_ITEMS + WHATSAPP)
+    // ==========================================
+    function mostrarCheckout() {
+      if (carrito.length === 0) return alert("Agrega al menos un producto para continuar.");
+      document.getElementById('checkout-panel').classList.remove('hidden');
+      document.getElementById('yappy-qr-img').src = YAPPY_QR_URL;
+
+      if (!usuarioActual) {
+        document.getElementById('checkout-auth-gate').classList.remove('hidden');
+        document.getElementById('form-checkout').classList.add('hidden');
+      } else {
+        document.getElementById('checkout-auth-gate').classList.add('hidden');
+        document.getElementById('form-checkout').classList.remove('hidden');
+      }
+    }
+
+    function ocultarCheckout() {
+      document.getElementById('checkout-panel').classList.add('hidden');
+    }
+
+    document.getElementById('form-checkout').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!usuarioActual || carrito.length === 0) return;
+
+      const btn = document.getElementById('btn-submit-order');
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Registrando pedido...`;
+
+      try {
+        const nombreCli = document.getElementById('client-name').value.trim();
+        const whatsappCli = document.getElementById('client-whatsapp').value.trim();
+        const direccionCli = document.getElementById('client-address').value.trim();
+        const totalPagar = carrito.reduce((acc, it) => acc + Number(it.precio), 0);
+
+        // 1. Guardar/actualizar perfil del cliente
+        await supabaseClient.from('perfiles').upsert({
+          id: usuarioActual.id,
+          nombre: nombreCli,
+          email: usuarioActual.email,
+          whatsapp: whatsappCli,
+          direccion: direccionCli,
+          updated_at: new Date().toISOString()
+        });
+
+        // 2. Crear pedido principal
+        const { data: pedido, error: pedErr } = await supabaseClient
+          .from('pedidos')
+          .insert([{
+            user_id: usuarioActual.id,
+            cliente_nombre: nombreCli,
+            cliente_email: usuarioActual.email,
+            cliente_whatsapp: whatsappCli,
+            direccion: direccionCli,
+            total: totalPagar,
+            estado: 'pendiente'
+          }])
+          .select()
+          .single();
+        if (pedErr) throw pedErr;
+
+        // 3. Insertar items en pedido_items
+        const itemsInsert = carrito.map(it => ({
+          pedido_id: pedido.id,
+          producto_id: it.id,
+          nombre_producto: it.nombre,
+          precio_unitario: Number(it.precio),
+          cantidad: 1
+        }));
+        const { error: itemsErr } = await supabaseClient.from('pedido_items').insert(itemsInsert);
+        if (itemsErr) throw itemsErr;
+
+        // 4. Construir mensaje WhatsApp
+        const shortId = pedido.id.split('-')[0].toUpperCase();
+        const resumen = carrito.map(it => `- ${it.nombre} ($${Number(it.precio).toFixed(2)})`).join('\n');
+        const mensaje = `Hola, vengo de la tienda web!\n\n*Pedido:* #${shortId}\n*Cliente:* ${nombreCli}\n*WhatsApp:* ${whatsappCli}\n*Dirección:* ${direccionCli}\n\n*Productos:*\n${resumen}\n\n*TOTAL YAPPY:* $${totalPagar.toFixed(2)}\n\nAquí adjunto mi comprobante de pago:`;
+
+        carrito = [];
+        guardarCarrito();
+        toggleCarrito();
+
+        window.location.href = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(mensaje)}`;
+      } catch (err) {
+        console.error(err);
+        alert("No se pudo registrar el pedido: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-brands fa-whatsapp text-xl"></i> Confirmar y Enviar Comprobante`;
+      }
+    });
+
+    // ==========================================
+    // 9. MIS PEDIDOS (HISTORIAL DEL CLIENTE)
+    // ==========================================
+    async function abrirMisPedidos() {
+      if (!usuarioActual) return;
+      document.getElementById('orders-user-email').innerText = usuarioActual.email;
+      const modal = document.getElementById('orders-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+
+      const list = document.getElementById('orders-list');
+      list.innerHTML = '<p class="text-center text-slate-400 py-8 text-sm"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Cargando tus pedidos...</p>';
+
+      const { data, error } = await supabaseClient
+        .from('pedidos')
+        .select('*, pedido_items(*)')
+        .eq('user_id', usuarioActual.id)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        list.innerHTML = `<p class="text-center text-red-500 text-sm">Error: ${error.message}</p>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        list.innerHTML = '<p class="text-center text-slate-400 py-10 text-sm">Aún no has realizado ningún pedido.</p>';
+        return;
+      }
+
+      const coloresEstado = {
+        pendiente: 'bg-amber-100 text-amber-700',
+        pagado: 'bg-blue-100 text-blue-700',
+        enviado: 'bg-indigo-100 text-indigo-700',
+        entregado: 'bg-emerald-100 text-emerald-700',
+        cancelado: 'bg-red-100 text-red-700'
+      };
+
+      list.innerHTML = data.map(p => `
+        <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2 shadow-sm">
+          <div class="flex justify-between items-center">
+            <div>
+              <span class="font-black text-indigo-600 text-sm">#${p.id.split('-')[0].toUpperCase()}</span>
+              <span class="text-xs text-slate-400 ml-2">${new Date(p.created_at).toLocaleDateString()}</span>
+            </div>
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${coloresEstado[p.estado] || 'bg-slate-100 text-slate-600'}">${p.estado}</span>
+          </div>
+          <ul class="text-xs text-slate-600 space-y-1 border-t border-slate-100 pt-2">
+            ${(p.pedido_items || []).map(it => `<li class="flex justify-between"><span>${it.nombre_producto}</span><span class="font-semibold">$${Number(it.precio_unitario).toFixed(2)}</span></li>`).join('')}
+          </ul>
+          <div class="flex justify-between items-center border-t border-slate-100 pt-2 text-sm">
+            <span class="text-slate-500 text-xs">${p.direccion}</span>
+            <span class="font-black text-slate-900">$${Number(p.total).toFixed(2)}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function cerrarMisPedidos() {
+      const modal = document.getElementById('orders-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      document.body.style.overflow = '';
+    }
+
+    // ==========================================
+    // 10. ARRANQUE
+    // ==========================================
+    window.onload = () => {
+      inicializarIntro();
+      verificarSesion();
+      cargarEventosActivos();
+      cargarCategorias();
+      cargarProductos();
+      actualizarUI_Carrito();
+    };
+  </script>
+</body>
+</html>
